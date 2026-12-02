@@ -1,6 +1,6 @@
 // Little-Known Texas Markers service worker
-const VERSION = 'lkt-v2';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png',
+const VERSION = 'lkt-v3';
+const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png',
   'data/markers.json', 'data/courthouses.json', 'data/museums.json'];
 
 self.addEventListener('install', e => {
@@ -17,7 +17,7 @@ self.addEventListener('fetch', e => {
   const isLib = /unpkg\.com|cdn\.jsdelivr\.net/.test(url.host);
   if (!sameOrigin && !isLib) return; // map tiles, Supabase: straight to network
   // Network first (so updates show up), fall back to cache when there's no signal.
-  e.respondWith(fetch(e.request).then(res => {
+  e.respondWith(fetch(e.request, sameOrigin ? { cache:'no-cache' } : {}).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
     return res;
   }).catch(() => caches.match(e.request, { ignoreSearch: true })));

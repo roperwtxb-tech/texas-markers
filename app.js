@@ -618,6 +618,8 @@ document.querySelector('.tabbar').onclick = e => { const b=e.target.closest('but
 
 // ---------- startup ----------
 async function startApp(){
+  // If a newer version of the app was just published, reload once so every file matches.
+  if(navigator.serviceWorker){ navigator.serviceWorker.addEventListener('controllerchange', ()=>{ if(!sessionStorage.lkt_reloaded){ sessionStorage.lkt_reloaded=1; location.reload(); } }); }
   $('#login').classList.add('hidden');
   updateSync();
   await loadData();
