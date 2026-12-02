@@ -1,5 +1,5 @@
 /* Little-Known Texas Markers — V1
-   Marker & courthouse data: Texas Historical Commission, Texas Historic Sites Atlas (atlas.thc.texas.gov). */
+   Marker, courthouse & museum data: Texas Historical Commission, Texas Historic Sites Atlas (atlas.thc.texas.gov). */
 'use strict';
 
 const SUPABASE_URL = 'https://hrtuhexblsbdjfdbfblg.supabase.co';
@@ -12,6 +12,7 @@ const S = {
   user: null,
   counties: [], markers: [], byAtlas: new Map(),
   courts: [], courtById: new Map(), courtsByCounty: new Map(),
+  museums: [], museumById: new Map(),
   logs: new Map(),            // key "kind:ref" -> log row
   textCache: new Map(),       // county slug -> {atlas: {...}}
   me: null,                   // {lat,lng}
@@ -39,7 +40,10 @@ function locate(){ return new Promise((res,rej)=>{
 
 // ---------- data ----------
 async function loadData(){
-  const [m, c] = await Promise.all([fetch('data/markers.json').then(r=>r.json()), fetch('data/courthouses.json').then(r=>r.json())]);
+  const [m, c, mu] = await Promise.all([fetch('data/markers.json').then(r=>r.json()), fetch('data/courthouses.json').then(r=>r.json()),
+    fetch('data/museums.json').then(r=>r.json()).catch(()=>[])]);
+  S.museums = mu.map(x=>({ ...x, _s:(x.name+' '+x.city+' '+x.county+' '+(x.alias||'')+' museum').toLowerCase() }));
+  S.museums.forEach(x=>S.museumById.set(x.id, x));
   S.counties = m.counties;
   S.markers = m.markers.map(a => ({ atlas:a[0], name:a[1], lat:a[2], lng:a[3], county:m.counties[a[4]]||'', city:a[5], year:a[6], flags:a[7], num:a[8],
     _s:(a[1]+' '+a[5]+' '+(m.counties[a[4]]||'')).toLowerCase() }));
@@ -169,13 +173,14 @@ function lightbox(src, path, kind, ref){
 // ---------- map ----------
 let map, meMarker;
 function pinClass(kind, ref){
-  const l = getLog(kind, ref); let c = 'pin' + (kind==='courthouse' ? ' ch' : '');
+  const l = getLog(kind, ref); let c = 'pin' + (kind==='courthouse' ? ' ch' : kind==='museum' ? ' mu' : '');
   if(l?.story_lead) c += ' l'; else if(l?.visited) c += ' v'; else if(l?.want) c += ' w';
   return c;
 }
 function makeIcon(kind, ref){
-  return L.divIcon({ className:'', html:`<div class="${pinClass(kind,ref)}">${kind==='courthouse'?'⚖':''}</div>`,
-    iconSize: kind==='courthouse'?[20,20]:[16,16], iconAnchor: kind==='courthouse'?[10,10]:[8,8] });
+  const big = kind!=='marker';
+  return L.divIcon({ className:'', html:`<div class="${pinClass(kind,ref)}">${kind==='courthouse'?'⚖':kind==='museum'?'M':''}</div>`,
+    iconSize: big?[20,20]:[16,16], iconAnchor: big?[10,10]:[8,8] });
 }
 function initMap(){
   map = L.map('map', { zoomControl:false, preferCanvas:true }).setView([31.2, -99.3], 6);
@@ -189,16 +194,25 @@ function initMap(){
     const mk = L.marker([c.lat,c.lng], { icon:makeIcon('courthouse', c.id), zIndexOffset:500 }).on('click', ()=>openCourt(c.id));
     S.pinIndex.set(key('courthouse', c.id), mk); S.layers.courts.addLayer(mk);
   });
+  S.layers.museums = L.layerGroup();
+  S.museums.filter(x=>x.lat).forEach(x=>{
+    const mk = L.marker([x.lat,x.lng], { icon:makeIcon('museum', x.id), zIndexOffset:400 }).on('click', ()=>openMuseum(x.id));
+    S.pinIndex.set(key('museum', x.id), mk); S.layers.museums.addLayer(mk);
+  });
   map.addLayer(S.layers.markers);
   // Courthouse pins appear once you zoom in a bit, so the statewide view isn't buried in them.
   const syncCourts = ()=>{ const want = $('#lyrCourthouses').checked && map.getZoom() >= 8;
     if(want && !map.hasLayer(S.layers.courts)) map.addLayer(S.layers.courts);
-    if(!want && map.hasLayer(S.layers.courts)) map.removeLayer(S.layers.courts); };
+    if(!want && map.hasLayer(S.layers.courts)) map.removeLayer(S.layers.courts);
+    const wantM = $('#lyrMuseums').checked && map.getZoom() >= 8;
+    if(wantM && !map.hasLayer(S.layers.museums)) map.addLayer(S.layers.museums);
+    if(!wantM && map.hasLayer(S.layers.museums)) map.removeLayer(S.layers.museums); };
   map.on('zoomend', syncCourts); syncCourts();
   $('#btnLocate').onclick = async ()=>{ try{ const me = await locate(); showMe(); map.setView([me.lat,me.lng], 12); } catch(e){ toast('Could not get your location — check location permission.'); } };
   $('#btnLayers').onclick = ()=>$('#layerPanel').classList.toggle('hidden');
   $('#lyrMarkers').onchange = e => e.target.checked ? map.addLayer(S.layers.markers) : map.removeLayer(S.layers.markers);
   $('#lyrCourthouses').onchange = syncCourts;
+  $('#lyrMuseums').onchange = syncCourts;
   $('#lyrHideVisited').onchange = buildMarkerLayer;
   $('#lyrMystery').onchange = buildMarkerLayer;
 }
@@ -251,7 +265,7 @@ function markerLi(m){
   return `<li data-a="${esc(m.atlas)}"><div class="main"><div class="t">${esc(m.name)}</div>
     <div class="s">${badges(m)}${esc([m.city, m.county && m.county+' Co.'].filter(Boolean).join(' · '))}${m.year?' · '+m.year:''}</div></div>${d}</li>`;
 }
-function bindList(ul){ ul.onclick = e => { const li=e.target.closest('li'); if(li?.dataset.a) openMarker(li.dataset.a); else if(li?.dataset.c) openCourt(li.dataset.c); else if(li?.dataset.county) openCounty(li.dataset.county); }; }
+function bindList(ul){ ul.onclick = e => { const li=e.target.closest('li'); if(li?.dataset.a) openMarker(li.dataset.a); else if(li?.dataset.c) openCourt(li.dataset.c); else if(li?.dataset.mu) openMuseum(li.dataset.mu); else if(li?.dataset.county) openCounty(li.dataset.county); }; }
 
 const nearState = { f:'all' };
 async function renderNear(useGps){
@@ -264,14 +278,20 @@ async function renderNear(useGps){
   res.sort((a,b)=>a[0]-b[0]);
   const top = res.slice(0,60);
   const cts = S.courts.filter(c=>c.lat).map(c=>[dist(S.me.lat,S.me.lng,c.lat,c.lng),c]).sort((a,b)=>a[0]-b[0])[0];
+  const mus = S.museums.filter(x=>x.lat).map(x=>[dist(S.me.lat,S.me.lng,x.lat,x.lng),x]).sort((a,b)=>a[0]-b[0]).slice(0,2).filter(x=>x[0]<40);
   st.textContent = top.length ? `Closest ${top.length} markers` : 'Nothing matches that filter nearby.';
-  ul.innerHTML = (cts && nearState.f==='all' ? courtLi(cts[1], cts[0]) : '') + top.map(([,m])=>markerLi(m)).join('');
+  ul.innerHTML = (nearState.f==='all' ? (cts ? courtLi(cts[1], cts[0]) : '') + mus.map(([d,x])=>museumLi(x,d)).join('') : '') + top.map(([,m])=>markerLi(m)).join('');
 }
 function courtLi(c, mi){
   const l = getLog('courthouse', c.id);
   return `<li data-c="${esc(c.id)}"><div class="main"><div class="t">⚖ ${esc(c.title)}</div><div class="s">${l?.visited?'<span class="badge b-v">✓ seen</span>':''}${esc(c.city)}${c.use?' · '+esc(c.use):''}</div></div>${mi!=null?`<div class="d">${fmtMi(mi)}</div>`:''}</li>`;
 }
 
+function museumLi(x, mi){
+  const l = getLog('museum', x.id);
+  if(mi==null && S.me && x.lat) mi = dist(S.me.lat,S.me.lng,x.lat,x.lng);
+  return `<li data-mu="${esc(x.id)}"><div class="main"><div class="t">🏛 ${esc(x.name)}</div><div class="s">${l?.visited?'<span class="badge b-v">✓ seen</span>':''}${l?.story_lead?'<span class="badge b-l">lead</span>':''}${l?.closed?'<span class="badge b-m">closed?</span>':''}${esc([x.city, x.county&&x.county+' Co.'].filter(Boolean).join(' · '))}</div></div>${mi!=null?`<div class="d">${fmtMi(mi)}</div>`:''}</li>`;
+}
 const searchState = { f:'all' };
 function renderSearch(){
   const q = $('#q').value.trim().toLowerCase(), cty = $('#qCounty').value, ul=$('#searchList');
@@ -283,8 +303,9 @@ function renderSearch(){
   if(num) res.sort((a,b)=>(b.num===num)-(a.num===num));
   else if(S.me) res.sort((a,b)=>(a.lat==null)-(b.lat==null) || (a.lat!=null && dist(S.me.lat,S.me.lng,a.lat,a.lng)-dist(S.me.lat,S.me.lng,b.lat,b.lng)));
   else res.sort((a,b)=>a.name.localeCompare(b.name));
-  $('#searchStatus').textContent = `${res.length.toLocaleString()} marker${res.length===1?'':'s'}${res.length>200?' — showing first 200':''}`;
-  ul.innerHTML = res.slice(0,200).map(markerLi).join('');
+  const mres = (!num && words.length && ['all','lead','want','todo'].includes(searchState.f)) ? S.museums.filter(x=>(!cty || x.county===cty) && words.every(w=>x._s.includes(w))).slice(0,20) : [];
+  $('#searchStatus').textContent = `${res.length.toLocaleString()} marker${res.length===1?'':'s'}${mres.length?` · ${mres.length} museum${mres.length===1?'':'s'}`:''}${res.length>200?' — showing first 200 markers':''}`;
+  ul.innerHTML = mres.map(x=>museumLi(x)).join('') + res.slice(0,200).map(markerLi).join('');
 }
 
 // ---------- courthouses ----------
@@ -340,7 +361,7 @@ window.addEventListener('popstate', ()=>{ sheetDepth=Math.max(0,sheetDepth-1);
 function routeHash(){ // opens the sheet named in the URL
   const [k, r] = location.hash.slice(1).split('/'); if(!r) return;
   const ref = decodeURIComponent(r);
-  if(k==='marker') openMarker(ref); else if(k==='courthouse') openCourt(ref); else if(k==='county') openCounty(ref);
+  if(k==='marker') openMarker(ref); else if(k==='courthouse') openCourt(ref); else if(k==='county') openCounty(ref); else if(k==='museum') openMuseum(ref);
 }
 
 function logControls(kind, ref, lat, lng){
@@ -375,6 +396,7 @@ function bindLogControls(kind, ref){
       toast(v?'Checked off! 🎉':'Unchecked'); reopen(kind, ref); }
     if(a==='lead'){ await saveLog(kind, ref, { story_lead:!l.story_lead }); reopen(kind, ref); }
     if(a==='want'){ await saveLog(kind, ref, { want:!l.want }); reopen(kind, ref); }
+    if(a==='closed'){ await saveLog(kind, ref, { closed:!l.closed }); toast(!l.closed?'Flagged as closed/moved':'Flag removed'); reopen(kind, ref); }
     if(a==='save'){ await saveLog(kind, ref, { notes:$('#fNotes').value, visited_on:$('#fDate').value||null,
         story_note: $('#fLead') ? $('#fLead').value : l.story_note }); toast('Saved'); }
     if(a==='gps'){ try{ const me=await locate(); await saveLog(kind, ref, { gps_lat:me.lat, gps_lng:me.lng });
@@ -387,7 +409,7 @@ function bindLogControls(kind, ref){
 function reopen(kind, ref){
   const y = $('#sheet .sheet-inner').scrollTop;
   const draft = { notes:$('#fNotes')?.value, lead:$('#fLead')?.value, date:$('#fDate')?.value };
-  kind==='marker' ? openMarker(ref, true) : openCourt(ref, true);
+  kind==='marker' ? openMarker(ref, true) : kind==='museum' ? openMuseum(ref, true) : openCourt(ref, true);
   if(draft.notes!=null) $('#fNotes').value = draft.notes;
   if(draft.lead!=null && $('#fLead')) $('#fLead').value = draft.lead;
   if(draft.date && !$('#fDate').value) $('#fDate').value = draft.date;
@@ -420,8 +442,54 @@ async function openMarker(atlas, replace){
   const plaque = t?.t ? `<div class="plaque">${esc(t.t)}</div>`
     : `<div class="plaque empty"><b>No inscription on file.</b> THC's record has no text for this marker — a true Little-Known Texas mystery. Snap a photo of the plaque when you find it.</div>`;
   const nopin = m.lat==null ? `<div class="card"><b>No map pin.</b> THC doesn't have GPS for this one. If you find it, tap “Save my GPS spot.”</div>` : '';
-  $('#mText').innerHTML = nopin + extra + plaque +
+  const nearMus = m.lat==null ? [] : S.museums.filter(x=>x.lat).map(x=>[dist(m.lat,m.lng,x.lat,x.lng),x]).filter(x=>x[0]<=10).sort((a,b)=>a[0]-b[0]).slice(0,3);
+  const musHtml = nearMus.length ? `<h3>Museums nearby</h3><ul class="list" id="mNearMus">${nearMus.map(([d,x])=>museumLi(x,d)).join('')}</ul>` : '';
+  $('#mText').innerHTML = nopin + extra + plaque + musHtml +
     `<div class="kv"><a href="https://atlas.thc.texas.gov/Details/${esc(m.atlas)}" target="_blank" rel="noopener">View on THC Atlas ↗</a></div>`;
+  if($('#mNearMus')) bindList($('#mNearMus'));
+}
+
+// ---------- museums ----------
+function openMuseum(id, replace){
+  const x = S.museumById.get(String(id)); if(!x) return;
+  const l = getLog('museum', x.id) || {};
+  const rows = [['Address',x.address],['Hours',x.hours],['Admission',x.admission],['Founded',x.est],['Designation',x.desig]]
+    .filter(r=>r[1]).map(r=>`<div class="kv"><b>${r[0]}:</b> ${esc(r[1])}</div>`).join('');
+  const links = [x.phone && `<a class="btn small" href="tel:${esc(x.phone.replace(/[^0-9+]/g,''))}">📞 ${esc(x.phone)}</a>`,
+    x.web && `<a class="btn small" href="${esc(x.web)}" target="_blank" rel="noopener">🌐 Website</a>`].filter(Boolean).join(' ');
+  const nearM = x.lat ? S.markers.filter(m=>m.lat!=null).map(m=>[dist(x.lat,x.lng,m.lat,m.lng),m]).filter(a=>a[0]<=2).sort((a,b)=>a[0]-b[0]).slice(0,8) : [];
+  const ctl = x.lat ? splitControls('museum', x.id, x.lat, x.lng) : splitControls('museum', x.id, null, null);
+  const html = `
+    <h2>🏛 ${esc(x.name)}</h2>
+    <div class="kv"><b>${esc([x.city, x.county && x.county+' County'].filter(Boolean).join(', '))}</b>${x.alias?` · at ${esc(x.alias)}`:''}</div>
+    ${l.closed?'<div class="kv"><span class="badge b-m">You flagged this as closed or moved</span></div>':''}
+    ${S.me && x.lat ? `<div class="kv">${fmtMi(dist(S.me.lat,S.me.lng,x.lat,x.lng))} from you</div>`:''}
+    ${ctl.actions}
+    ${links?`<div class="actions">${links}</div>`:''}
+    ${rows}
+    <div class="kv muted">${x.updated?`THC last updated this listing ${esc(x.updated)}. `:''}Hours can change — call ahead before a long detour.</div>
+    <div class="actions"><button class="btn small" data-act="closed">${l.closed?'✓ Flagged closed/moved':'Closed or moved?'}</button></div>
+    ${ctl.card}
+    ${nearM.length?`<h3>Markers within 2 miles</h3><ul class="list" id="muNear">${nearM.map(([,m])=>markerLi(m)).join('')}</ul>`:''}
+    <div class="kv"><a href="https://atlas.thc.texas.gov/Details/${esc(x.id)}" target="_blank" rel="noopener">View on THC Atlas ↗</a></div>`;
+  if(replace){ $('#sheetBody').innerHTML = html; currentSheet={kind:'museum',ref:x.id}; }
+  else openSheet({ kind:'museum', ref:x.id }, html);
+  bindLogControls('museum', x.id);
+  if($('#muNear')) bindList($('#muNear'));
+}
+const museumState = { f:'all' };
+function renderMuseums(){
+  const q = $('#museumQ').value.trim().toLowerCase(), words=q.split(/\s+/).filter(Boolean);
+  const seen = S.museums.filter(x=>getLog('museum',x.id)?.visited).length;
+  $('#museumCount').textContent = `${seen} / ${S.museums.length}`;
+  $('#museumChips').innerHTML = [['all','All'],['near','Nearest'],['todo','Not visited'],['done','Visited'],['want','Want to visit'],['lead','My leads']]
+    .map(([k,l])=>`<button class="chip ${museumState.f===k?'on':''}" data-k="${k}">${l}</button>`).join('');
+  $('#museumChips').onclick = e=>{ if(e.target.dataset.k){ museumState.f=e.target.dataset.k; renderMuseums(); } };
+  let L = S.museums.filter(x=>{ const l=getLog('museum',x.id);
+    if(words.length && !words.every(w=>x._s.includes(w))) return false;
+    switch(museumState.f){ case 'todo': return !l?.visited; case 'done': return l?.visited; case 'want': return l?.want; case 'lead': return l?.story_lead; default: return true; } });
+  if(museumState.f==='near' || (S.me && words.length===0)) { if(S.me) L = L.filter(x=>x.lat).sort((a,b)=>dist(S.me.lat,S.me.lng,a.lat,a.lng)-dist(S.me.lat,S.me.lng,b.lat,b.lng)); }
+  $('#museumList').innerHTML = L.slice(0,150).map(x=>museumLi(x)).join('') || '<li class="muted" style="cursor:default">No museums match.</li>';
 }
 
 function openCourt(id, replace){
@@ -450,6 +518,7 @@ function openCourt(id, replace){
 // ---------- leads & stats ----------
 function itemFor(l){
   if(l.kind==='marker'){ const m=S.byAtlas.get(l.ref); return m && { title:m.name, sub:[m.city, m.county&&m.county+' Co.'].filter(Boolean).join(' · '), attr:`data-a="${esc(m.atlas)}"`, m }; }
+  if(l.kind==='museum'){ const x=S.museumById.get(l.ref); return x && { title:'🏛 '+x.name, sub:[x.city, x.county&&x.county+' Co.'].filter(Boolean).join(' · '), attr:`data-mu="${esc(x.id)}"` }; }
   const c=S.courtById.get(l.ref); return c && { title:'⚖ '+c.title, sub:c.city, attr:`data-c="${esc(c.id)}"` };
 }
 function renderLeads(){
@@ -458,7 +527,7 @@ function renderLeads(){
   $('#leadList').innerHTML = leads.map(l=>{ const it=itemFor(l); if(!it) return '';
     return `<li ${it.attr}><div class="main"><div class="t">${esc(it.title)}</div><div class="s">${esc(it.sub)}</div>
       ${l.story_note?`<div class="s" style="color:var(--ink)">“${esc(l.story_note)}”</div>`:''}</div></li>`; }).join('')
-    || '<li class="muted" style="cursor:default">No story leads yet. Tap ✎ on any marker or courthouse.</li>';
+    || '<li class="muted" style="cursor:default">No story leads yet. Tap ✎ on any marker, courthouse, or museum.</li>';
   const want = logs.filter(l=>l.want && !l.visited);
   $('#wantList').innerHTML = want.map(l=>{ const it=itemFor(l); return it ? (it.m ? markerLi(it.m) : `<li ${it.attr}><div class="main"><div class="t">${esc(it.title)}</div><div class="s">${esc(it.sub)}</div></div></li>`) : ''; }).join('')
     || '<li class="muted" style="cursor:default">Nothing on your list yet.</li>';
@@ -475,6 +544,13 @@ async function exportLeads(){
       if(l.visited_on) md += `Visited ${l.visited_on}\n\n`;
       md += t?.t ? `> ${t.t.replace(/\n+/g,'\n> ')}\n\n` : `> _(No inscription on file with THC.)_\n\n`;
       md += `THC Atlas: https://atlas.thc.texas.gov/Details/${m.atlas}\n\n---\n\n`;
+    } else if(l.kind==='museum'){ const x=S.museumById.get(l.ref); if(!x) continue;
+      md += `## ${x.name} (museum)\n**${[x.city, x.county&&x.county+' County'].filter(Boolean).join(', ')}**${x.address?' · '+x.address:''}\n\n`;
+      if(l.story_note) md += `**Why it's a story:** ${l.story_note}\n\n`;
+      if(l.notes) md += `**My notes:** ${l.notes}\n\n`;
+      if(l.visited_on) md += `Visited ${l.visited_on}\n\n`;
+      if(x.phone||x.web) md += `${[x.phone, x.web].filter(Boolean).join(' · ')}\n\n`;
+      md += `---\n\n`;
     } else { const c=S.courtById.get(l.ref); if(!c) continue;
       md += `## ${c.title}\n**${c.county} County**${c.use?' · '+c.use:''}\n\n`;
       if(l.story_note) md += `**Why it's a story:** ${l.story_note}\n\n`;
@@ -491,6 +567,7 @@ function renderStats(){
   const total = new Map(); S.markers.forEach(m=>{ if(m.county) total.set(m.county,(total.get(m.county)||0)+1); });
   const seen = new Map(); vm.forEach(m=>{ if(m.county) seen.set(m.county,(seen.get(m.county)||0)+1); });
   const courtsDone = [...S.courtsByCounty.keys()].filter(countyDone).length;
+  const musSeen = logs.filter(l=>l.kind==='museum' && l.visited).length;
   const leads = logs.filter(l=>l.story_lead).length, photos = logs.reduce((n,l)=>n+(l.photos?.length||0),0);
   const mysteries = vm.filter(m=>m.flags&F.NOTEXT).length, cent = vm.filter(m=>m.flags&F.CENT).length;
   const rows = [...seen.keys()].map(c=>[c, seen.get(c), total.get(c)]).sort((a,b)=>b[1]/b[2]-a[1]/a[2]);
@@ -501,6 +578,7 @@ function renderStats(){
       <div class="stat"><div class="n">${vm.length.toLocaleString()}</div><div class="l">markers seen of ${S.markers.length.toLocaleString()}</div></div>
       <div class="stat"><div class="n">${seen.size}</div><div class="l">counties with a marker seen (of 254)</div></div>
       <div class="stat"><div class="n">${courtsDone}</div><div class="l">county courthouses seen (of 254)</div></div>
+      <div class="stat"><div class="n">${musSeen}</div><div class="l">museums visited (of ${S.museums.length})</div></div>
       <div class="stat"><div class="n">${leads}</div><div class="l">story leads</div></div>
       <div class="stat"><div class="n">${mysteries}</div><div class="l">mystery markers found</div></div>
       <div class="stat"><div class="n">${photos}</div><div class="l">photos</div></div>
@@ -511,6 +589,7 @@ function renderStats(){
       courtsDone>=100 && '⚖ 100 Courthouses',
       courtsDone>=25 && '⚖ 25 Courthouses',
       cent>=10 && '🎖 Centennial Hunter — 10 1936 markers',
+      musSeen>=100 && '🏛 100 Museums', musSeen>=25 && '🏛 25 Museums', musSeen>=1 && '🏛 First museum',
       mysteries>=1 && '🔎 Mystery Solver',
       vm.length>=1000 && '🌟 1,000 markers', vm.length>=100 && '⭐ 100 markers', vm.length>=1 && '📍 First marker',
       ...complete.map(c=>`🏆 Every marker in ${c} County`)
@@ -518,7 +597,7 @@ function renderStats(){
     <h3>County progress</h3>
     ${rows.length ? rows.map(([c,s,t])=>`<div class="card" style="padding:8px 12px"><div class="row between"><b>${esc(c)}</b><span class="muted">${s} / ${t} · ${Math.round(s/t*100)}%</span></div><div class="bar"><i style="width:${Math.min(100,s/t*100)}%"></i></div></div>`).join('')
       : '<p class="muted">Check off your first marker to start filling in the map.</p>'}
-    <div class="about">Marker and courthouse data courtesy of the <b>Texas Historical Commission</b>, Texas Historic Sites Atlas (atlas.thc.texas.gov). THC makes no guarantee of the data's accuracy — some pins may be off, so trust the location description. Map © OpenStreetMap contributors.<br><br>
+    <div class="about">Marker, courthouse, and museum data courtesy of the <b>Texas Historical Commission</b>, Texas Historic Sites Atlas (atlas.thc.texas.gov). THC makes no guarantee of the data's accuracy — some pins may be off, so trust the location description. Map © OpenStreetMap contributors.<br><br>
       Signed in as ${esc(S.user?.email||'')} · <a href="#" id="signOut">Sign out</a></div>`;
   $('#signOut').onclick = async e => { e.preventDefault(); await sb.auth.signOut(); localStorage.removeItem(CACHE_KEY); location.reload(); };
 }
@@ -531,6 +610,7 @@ function show(view){
   if(view==='near') renderNear(false);
   if(view==='search') renderSearch();
   if(view==='court') renderCourts();
+  if(view==='museums') renderMuseums();
   if(view==='leads') renderLeads();
   if(view==='stats') renderStats();
 }
@@ -545,10 +625,11 @@ async function startApp(){
   initMap();
   chipBar($('#nearChips'), nearState, ()=>renderNear(false), ['nopin']);
   chipBar($('#searchChips'), searchState, renderSearch);
-  bindList($('#nearList')); bindList($('#searchList')); bindList($('#courtList')); bindList($('#leadList')); bindList($('#wantList'));
+  bindList($('#nearList')); bindList($('#searchList')); bindList($('#courtList')); bindList($('#museumList')); bindList($('#leadList')); bindList($('#wantList'));
   let t; $('#q').oninput = ()=>{ clearTimeout(t); t=setTimeout(renderSearch,180); };
   $('#qCounty').onchange = renderSearch;
   $('#courtQ').oninput = renderCourts;
+  $('#museumQ').oninput = renderMuseums;
   $('#btnRefreshNear').onclick = ()=>renderNear(true);
   $('#btnExport').onclick = exportLeads;
   locate().then(showMe).catch(()=>{});

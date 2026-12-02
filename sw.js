@@ -1,7 +1,7 @@
 // Little-Known Texas Markers service worker
-const VERSION = 'lkt-v1';
+const VERSION = 'lkt-v2';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png',
-  'data/markers.json', 'data/courthouses.json'];
+  'data/markers.json', 'data/courthouses.json', 'data/museums.json'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

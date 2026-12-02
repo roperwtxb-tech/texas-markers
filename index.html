@@ -28,9 +28,10 @@
     <div id="layerPanel" class="layer-panel hidden">
       <label><input type="checkbox" id="lyrMarkers" checked> Historical markers</label>
       <label><input type="checkbox" id="lyrCourthouses" checked> Courthouses <span class="muted">(zoom in to see)</span></label>
+      <label><input type="checkbox" id="lyrMuseums" checked> Museums <span class="muted">(zoom in to see)</span></label>
       <label><input type="checkbox" id="lyrHideVisited"> Hide markers I've visited</label>
       <label><input type="checkbox" id="lyrMystery"> Only Mystery markers (no text)</label>
-      <div class="legend"><span class="dot m"></span>Marker <span class="dot v"></span>Visited <span class="dot l"></span>Story lead <span class="dot w"></span>Want <span class="dot ch"></span>Courthouse</div>
+      <div class="legend"><span class="dot m"></span>Marker <span class="dot v"></span>Visited <span class="dot l"></span>Story lead <span class="dot w"></span>Want <span class="dot ch"></span>Courthouse <span class="dot mu"></span>Museum</div>
     </div>
   </section>
 
@@ -63,6 +64,15 @@
     </div>
   </section>
 
+  <section id="view-museums" class="view">
+    <div class="pad">
+      <div class="row between"><h2>Museums</h2><span id="museumCount" class="pill"></span></div>
+      <input id="museumQ" type="search" placeholder="Museum name, town, or county">
+      <div class="chips" id="museumChips"></div>
+      <ul id="museumList" class="list"></ul>
+    </div>
+  </section>
+
   <section id="view-leads" class="view">
     <div class="pad">
       <div class="row between"><h2>Story leads</h2><button id="btnExport" class="btn small">⇩ Export</button></div>
@@ -83,6 +93,7 @@
   <button data-view="near"><span>◎</span>Near</button>
   <button data-view="search"><span>⌕</span>Search</button>
   <button data-view="court"><span>⚖</span>Courts</button>
+  <button data-view="museums"><span>🏛</span>Museums</button>
   <button data-view="leads"><span>✎</span>Leads</button>
   <button data-view="stats"><span>★</span>Stats</button>
 </nav>

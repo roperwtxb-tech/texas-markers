@@ -106,3 +106,8 @@ textarea{min-height:80px;resize:vertical;font-family:inherit}
 .marker-cluster div{width:30px;height:30px;margin-left:5px;margin-top:5px;text-align:center;border-radius:15px;font:600 12px system-ui,sans-serif}
 .marker-cluster span{line-height:30px}
 a.btn{text-decoration:none;display:inline-block}
+.pin.mu{width:20px;height:20px;border-radius:50%;background:#2f6f6a;color:#fff;font:700 11px/16px system-ui,sans-serif;text-align:center}
+.pin.mu.v{background:var(--green)} .pin.mu.l{background:var(--gold);color:#2b1a12} .pin.mu.w{background:var(--blue)}
+.dot.mu{background:#2f6f6a}
+.tabbar button{font-size:.68rem}
+#sheetBody > h2:first-of-type{padding-right:44px}
